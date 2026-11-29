@@ -483,6 +483,7 @@ const (
 	clientIPKey
 	clientUserAgentKey
 	pageKey
+	prefetchKey
 )
 
 // ClientIPHeader carries the visitor's address on every host call the
@@ -537,6 +538,29 @@ func ClientUserAgent(ctx context.Context) string {
 	agent, _ := ctx.Value(clientUserAgentKey).(string)
 
 	return agent
+}
+
+// PrefetchHeader marks every host call a prefetch's render makes: a page the
+// visitor has not opened yet, fetched as its link came into view or was
+// hovered.
+const PrefetchHeader = "X-Rsc-Prefetch"
+
+// Prefetching says whether the call is for a prefetch. Its guards still run
+// and its reads still answer, but nothing it does should be kept: a sign-in
+// guard that remembers where the visitor was going remembered a settings link
+// scrolled past after logout, and the next sign-in landed there. A session
+// store asks before saving, as does any write of the app's own:
+//
+//	if !rsckit.Prefetching(ctx) {
+//		sess.Put("intended", page.URL)
+//	}
+//
+// A cookie set during one is dropped by the renderer. False outside a host
+// call, and believed only past the secret.
+func Prefetching(ctx context.Context) bool {
+	prefetch, _ := ctx.Value(prefetchKey).(bool)
+
+	return prefetch
 }
 
 // Page is what a route guard is asked about: the url the visitor asked for,
@@ -923,6 +947,10 @@ func (h *CallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if agent := strings.TrimSpace(r.Header.Get(ClientUserAgentHeader)); agent != "" {
 		ctx = context.WithValue(ctx, clientUserAgentKey, agent)
+	}
+
+	if r.Header.Get(PrefetchHeader) == "1" {
+		ctx = context.WithValue(ctx, prefetchKey, true)
 	}
 
 	// The page an action was posted from, since engine 0.44: what PageFrom

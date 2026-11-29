@@ -115,6 +115,7 @@ func main() {
 
 	reg.Handle("Conformance.userAgent", func(ctx context.Context) string { return rsckit.ClientUserAgent(ctx) })
 
+	reg.Handle("Conformance.prefetching", func(ctx context.Context) bool { return rsckit.Prefetching(ctx) })
 	reg.Handle("Conformance.login", func(ctx context.Context) string {
 		rsckit.SetCookie(ctx, &http.Cookie{Name: "conformance_login", Value: "1", Path: "/", HttpOnly: true})
 

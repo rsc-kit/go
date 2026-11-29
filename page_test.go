@@ -55,6 +55,33 @@ func TestClientUserAgentIsTheOneTheRendererSent(t *testing.T) {
 	}
 }
 
+// A prefetch is a page the visitor has not opened: a session store asks
+// before saving, so a guard on a link scrolled past does not remember it as
+// where they were going after signing in.
+func TestPrefetchingIsSaidPastTheSecretOnly(t *testing.T) {
+	ran := false
+	h := handler(t, func(r *Registry) {
+		r.Register("Is.prefetch", func(ctx context.Context, _ Args) (any, error) { ran = true; return Prefetching(ctx), nil })
+	})
+
+	if reply := decode(t, post(h, `{"function":"Is.prefetch","args":[]}`, map[string]string{PrefetchHeader: "1"})); reply.Result != true {
+		t.Fatalf("during a prefetch, Prefetching = %v", reply.Result)
+	}
+
+	if reply := decode(t, post(h, `{"function":"Is.prefetch","args":[]}`, nil)); reply.Result != false {
+		t.Fatalf("during a visit, Prefetching = %v", reply.Result)
+	}
+
+	ran = false
+	if rec := post(h, `{"function":"Is.prefetch","args":[]}`, map[string]string{SecretHeader: "wrong", PrefetchHeader: "1"}); rec.Code < 400 || ran {
+		t.Fatalf("without the secret: status %d, ran %v", rec.Code, ran)
+	}
+
+	if Prefetching(context.Background()) {
+		t.Fatal("outside a call, Prefetching is true")
+	}
+}
+
 func TestAGuardReadsThePageItIsAskedAbout(t *testing.T) {
 	var seen Page
 	var had bool
