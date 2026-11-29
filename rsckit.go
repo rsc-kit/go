@@ -30,6 +30,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"reflect"
 	"regexp"
 	"runtime"
 	"runtime/debug"
@@ -110,6 +111,10 @@ type Registry struct {
 	// validates are the functions that stop before writing when a call is
 	// a check - see Validates.
 	validates map[string]bool
+	// forms are the structs Handle's functions are filled from; browser the
+	// ones a form checks before sending - see CheckInBrowser.
+	forms   map[string]reflect.Type
+	browser map[string]FormSchema
 	// buildCalls are the arguments the manifest command answers a build's
 	// calls with - see BuildCalls.
 	buildCalls []string
@@ -144,6 +149,8 @@ func NewRegistry() *Registry {
 		sigs:    make(map[string]Signature),
 
 		validates: make(map[string]bool),
+		forms:     make(map[string]reflect.Type),
+		browser:   make(map[string]FormSchema),
 	}
 }
 
@@ -283,6 +290,9 @@ type Manifest struct {
 	// Validates are the functions that can answer a check without running,
 	// sorted - see Registry.Validates.
 	Validates []string `json:"validates,omitempty"`
+	// Schemas are the inputs a form checks in the browser - see
+	// Registry.CheckInBrowser.
+	Schemas map[string]FormSchema `json:"schemas,omitempty"`
 	// Calls are the arguments that make the command which wrote this answer a
 	// build's rpc() calls instead - see Registry.BuildCalls.
 	Calls []string `json:"calls,omitempty"`
@@ -318,10 +328,17 @@ func (r *Registry) Manifest() Manifest {
 		validates = append(validates, name)
 	}
 	sort.Strings(validates)
+	var schemas map[string]FormSchema
+	if len(r.browser) > 0 {
+		schemas = make(map[string]FormSchema, len(r.browser))
+		for name, schema := range r.browser {
+			schemas[name] = schema
+		}
+	}
 	calls := append([]string(nil), r.buildCalls...)
 	r.mu.RUnlock()
 
-	return Manifest{Actions: actions, Functions: r.Names(), Types: types, Defs: named, Validates: validates, Calls: calls}
+	return Manifest{Actions: actions, Functions: r.Names(), Types: types, Defs: named, Validates: validates, Schemas: schemas, Calls: calls}
 }
 
 // WriteManifest writes rsc-host.json where the build looks for it - the

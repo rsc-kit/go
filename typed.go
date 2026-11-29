@@ -66,6 +66,9 @@ func (r *Registry) Handle(name string, fn any) {
 
 	r.mu.Lock()
 	r.sigs[name] = sig
+	if form := formType(reflect.TypeOf(fn)); form != nil {
+		r.forms[name] = form
+	}
 	r.mu.Unlock()
 }
 
@@ -78,6 +81,9 @@ func (r *Registry) HandleAction(name string, fn any) {
 
 	r.mu.Lock()
 	r.sigs[name] = sig
+	if form := formType(reflect.TypeOf(fn)); form != nil {
+		r.forms[name] = form
+	}
 	r.mu.Unlock()
 }
 

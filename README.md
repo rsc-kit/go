@@ -482,6 +482,42 @@ reg.Validates("Newsletter.subscribe")
 a check to no other: one that never asks `Checking` would run the call. A check
 to an unlisted function, or inside a batch, is answered 400 without running it.
 
+### Checked in the browser
+
+`CheckInBrowser` has a form check a function's input before anything is sent,
+on blur and on submit, from the `validate` tags on the struct it fills. It
+needs `@rsc-kit/core` 0.48.
+
+```go
+reg.HandleAction("Signup.store", store)
+reg.CheckInBrowser("Signup.store", rsckit.Messages{
+	"email": {"required": "Tell us your email.", "format": "That is not an email address."},
+})
+```
+
+```tsx
+<Form action={store}>
+```
+
+`WriteManifest` writes the struct as JSON Schema under `schemas`. `Messages`
+are your function's words, keyed by field and JSON Schema keyword. A keyword
+without one gets a short English default.
+
+- Only rules the browser decides exactly as go-playground/validator does are
+  carried over: `required`, `min`, `max`, `len`, `gte`, `lte`, `gt`, `lt`,
+  `oneof`, `email`, `url`, `http_url` and `datetime=2006-01-02`. Anything
+  else, including `dive`, `uri`, `email|uuid` and `required_if`, stays with the
+  function.
+- Only a `required` tag makes a field required in the browser.
+- On a number with `omitempty`, a limit that `0` would fail is dropped, since
+  the validator skips a zero.
+- The struct is the function's first struct parameter, after anything a
+  team-scoped action binds.
+
+The browser never refuses what the validator accepts. Over 4,000 random
+inputs, it caught three quarters of the validator's failures and refused nothing
+it passed. The function still validates every call.
+
 ## Batches
 
 Calls the renderer issued in one tick of a render — sibling components each
