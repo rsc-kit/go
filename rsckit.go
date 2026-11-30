@@ -1065,6 +1065,12 @@ func (h *CallbackHandler) dispatch(ctx context.Context, call callRequest, batche
 	if !ok {
 		// Named, because the JS side deliberately cannot say which function is
 		// missing — it does not know what this host registered.
+		// With Debug on, the alternatives too. Off, the list is the
+		// application's whole callable surface, handed to whoever guessed.
+		if !h.Debug && ctx.Value(buildKey) == nil {
+			return http.StatusNotFound, callReply{Error: fmt.Sprintf("no host function named %q", call.Function)}
+		}
+
 		return http.StatusNotFound, callReply{
 			Error: fmt.Sprintf("no host function named %q; registered: %v", call.Function, h.registry.Names()),
 		}
@@ -1096,8 +1102,22 @@ func (h *CallbackHandler) dispatch(ctx context.Context, call callRequest, batche
 
 		// A refusal is an answer and needs no trace; a failure is a bug,
 		// and its whereabouts are the whole of the next step.
-		if status == http.StatusInternalServerError && h.Debug {
-			reply.Debug = debugFor(call.Function, err)
+		if status == http.StatusInternalServerError && reply.RefusalStatus == 0 {
+			// Said here, because the reply no longer says it: an error's
+			// text is a driver's, with the host and the user it tried, and it
+			// went to the renderer whatever Debug was. A panic has been
+			// logged already, with its stack.
+			var panic *panicked
+			if !errors.As(err, &panic) {
+				logf("rsckit: host function %q failed: %v", call.Function, err)
+			}
+
+			switch {
+			case h.Debug:
+				reply.Debug = debugFor(call.Function, err)
+			case ctx.Value(buildKey) == nil:
+				reply.Error = "Server Error"
+			}
 		}
 
 		// What it marked stale before redirecting goes with the redirect:

@@ -190,6 +190,9 @@ func (b *buildServer) run(call buildCall) {
 	pending := &pendingPurge{}
 	ctx.Context = context.WithValue(ctx.Context, purgeKey, pending)
 	ctx.Context = context.WithValue(ctx.Context, cookieKey, &cookieBox{})
+	// A build is the developer's own: what failed is said in full, as it is
+	// with Debug on, where a visitor's call is told only that it did.
+	ctx.Context = context.WithValue(ctx.Context, buildKey, true)
 
 	status, reply := b.handler.dispatch(ctx, callRequest{Function: call.Function, Args: call.Args}, false)
 
@@ -369,3 +372,8 @@ func (p *probeContext) Value(key any) any {
 
 	return nil
 }
+
+type buildKeyType struct{}
+
+// buildKey marks a call a build is making, rather than a visitor's render.
+var buildKey buildKeyType

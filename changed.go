@@ -374,7 +374,7 @@ func (r *Registry) WakeOn(ctx context.Context, listen func(ctx context.Context, 
 			}
 
 			if failures == 0 {
-				Logger("rsc-kit: the WakeOn listener stopped (%v); checking the store every ChangedPoll until it is back", err)
+				logf("rsc-kit: the WakeOn listener stopped (%v); checking the store every ChangedPoll until it is back", err)
 			}
 
 			pause := time.Second << min(failures, 5)

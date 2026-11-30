@@ -3,6 +3,7 @@ package rsckit
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -172,6 +173,8 @@ func TestAnUnknownFunctionNamesItselfAndWhatExists(t *testing.T) {
 		r.Register("Orders.recent", func(context.Context, Args) (any, error) { return nil, nil })
 	})
 
+	h.Debug = true
+
 	rec := post(h, `{"function":"Orders.recnt","args":[]}`, nil)
 	reply := decode(t, rec)
 
@@ -191,9 +194,37 @@ func TestAnErrorFromAFunctionBecomesTheReportedError(t *testing.T) {
 		})
 	})
 
+	h.Debug = true
+
 	reply := decode(t, post(h, `{"function":"Orders.recent","args":[]}`, nil))
 	if !strings.Contains(reply.Error, "unexpected EOF") {
 		t.Fatalf("error = %q", reply.Error)
+	}
+}
+
+// What failed is the application's to know. An error's text is a driver's -
+// the host it dialled, the user it tried - and it went to the renderer, and
+// the list of every registered name went to whoever guessed one wrong.
+func TestWithoutDebugAFailureSaysOnlyThatItFailed(t *testing.T) {
+	logs := quietLogs(t)
+	h := handler(t, func(r *Registry) {
+		r.Register("Orders.recent", func(context.Context, Args) (any, error) {
+			return nil, errors.New(`pq: password authentication failed for user "app" host=db.internal`)
+		})
+	})
+
+	failed := decode(t, post(h, `{"function":"Orders.recent","args":[]}`, nil))
+	if failed.Error != "Server Error" {
+		t.Fatalf("error = %q, want only that it failed", failed.Error)
+	}
+
+	if len(*logs) != 1 || !strings.Contains((*logs)[0], "db.internal") {
+		t.Fatalf("logs = %v, want the error said here instead", *logs)
+	}
+
+	missing := decode(t, post(h, `{"function":"Orders.recnt","args":[]}`, nil))
+	if strings.Contains(missing.Error, "Orders.recent") {
+		t.Fatalf("error = %q, which lists what is registered", missing.Error)
 	}
 }
 
@@ -204,6 +235,8 @@ func TestAPanickingFunctionBecomesAnErrorRatherThanKillingTheServer(t *testing.T
 			panic("nil map")
 		})
 	})
+
+	h.Debug = true
 
 	rec := post(h, `{"function":"Boom","args":[]}`, nil)
 	reply := decode(t, rec)
