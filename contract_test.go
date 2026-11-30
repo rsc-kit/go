@@ -180,6 +180,8 @@ func TestAnUnknownGuardRefusesRatherThanPassing(t *testing.T) {
 		r.Middleware("auth", func(context.Context, string) error { return nil })
 	})
 
+	h.Debug = true
+
 	rec := post(h, `{"function":"__rsc.middleware","args":[["auth","verified"]]}`, nil)
 	if rec.Code != 500 {
 		t.Fatalf("status = %d, want 500: %s", rec.Code, rec.Body.String())
