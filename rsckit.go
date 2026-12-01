@@ -253,7 +253,7 @@ func actionModule(name string) (module, export string) {
 	}
 
 	for i, part := range parts {
-		kebab := strings.Trim(nonModule.ReplaceAllString(strings.ToLower(upperAfterFirst.ReplaceAllString(part, "$1-$2")), "-"), "-")
+		kebab := strings.Trim(nonModule.ReplaceAllString(strings.ToLower(hyphenBeforeUpper(part)), "-"), "-")
 
 		if kebab == "" {
 			panic(fmt.Sprintf("rsckit: action %q has an empty class name", name))
@@ -265,10 +265,27 @@ func actionModule(name string) (module, export string) {
 	return strings.Join(parts, "/"), export
 }
 
+// hyphenBeforeUpper is Laravel's Str::kebab, /(.)(?=[A-Z])/: a hyphen before
+// every capital but the first, so CLI is c-l-i on both backends. Go's regexp
+// has no lookahead, and (.)([A-Z]) consumed the capital it matched - CLI was
+// c-li, an import Laravel never writes.
+func hyphenBeforeUpper(s string) string {
+	var b strings.Builder
+
+	for i, r := range s {
+		if i > 0 && r >= 'A' && r <= 'Z' {
+			b.WriteByte('-')
+		}
+
+		b.WriteRune(r)
+	}
+
+	return b.String()
+}
+
 var (
-	jsIdentifier    = regexp.MustCompile(`^[A-Za-z_$][\w$]*$`)
-	upperAfterFirst = regexp.MustCompile(`(.)([A-Z])`)
-	nonModule       = regexp.MustCompile(`[^a-z0-9]+`)
+	jsIdentifier = regexp.MustCompile(`^[A-Za-z_$][\w$]*$`)
+	nonModule    = regexp.MustCompile(`[^a-z0-9]+`)
 )
 
 // Manifest is what the build reads from rsc-host.json.

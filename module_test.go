@@ -15,6 +15,8 @@ func TestAnActionIsAModulePerClass(t *testing.T) {
 		"Billing.Invoices.send": {"billing/invoices", "send"},
 		"OAuthLogin.start":      {"o-auth-login", "start"},
 		"Orders.delete":         {"orders", "delete"},
+		"CLI.run":               {"c-l-i", "run"},
+		"APIKeys.create":        {"a-p-i-keys", "create"},
 	}
 
 	for name, want := range cases {
