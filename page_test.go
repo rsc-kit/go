@@ -82,6 +82,32 @@ func TestPrefetchingIsSaidPastTheSecretOnly(t *testing.T) {
 	}
 }
 
+// Draft mode is the renderer's to decide: it checked the editor's signed
+// cookie. A visitor who sends the header without the secret is not believed.
+func TestDraftingIsSaidPastTheSecretOnly(t *testing.T) {
+	ran := false
+	h := handler(t, func(r *Registry) {
+		r.Register("Is.draft", func(ctx context.Context, _ Args) (any, error) { ran = true; return Drafting(ctx), nil })
+	})
+
+	if reply := decode(t, post(h, `{"function":"Is.draft","args":[]}`, map[string]string{DraftHeader: "1"})); reply.Result != true {
+		t.Fatalf("in draft mode, Drafting = %v", reply.Result)
+	}
+
+	if reply := decode(t, post(h, `{"function":"Is.draft","args":[]}`, nil)); reply.Result != false {
+		t.Fatalf("outside draft mode, Drafting = %v", reply.Result)
+	}
+
+	ran = false
+	if rec := post(h, `{"function":"Is.draft","args":[]}`, map[string]string{SecretHeader: "wrong", DraftHeader: "1"}); rec.Code < 400 || ran {
+		t.Fatalf("without the secret: status %d, ran %v", rec.Code, ran)
+	}
+
+	if Drafting(context.Background()) {
+		t.Fatal("outside a call, Drafting is true")
+	}
+}
+
 func TestAGuardReadsThePageItIsAskedAbout(t *testing.T) {
 	var seen Page
 	var had bool
