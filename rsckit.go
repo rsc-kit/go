@@ -484,6 +484,7 @@ const (
 	clientUserAgentKey
 	pageKey
 	prefetchKey
+	draftKey
 )
 
 // ClientIPHeader carries the visitor's address on every host call the
@@ -561,6 +562,27 @@ func Prefetching(ctx context.Context) bool {
 	prefetch, _ := ctx.Value(prefetchKey).(bool)
 
 	return prefetch
+}
+
+// DraftHeader marks every host call made for an editor in draft mode: the
+// renderer checked their signed cookie before sending it. Since engine 0.51.
+const DraftHeader = "X-Rsc-Draft"
+
+// Drafting says whether the call is for an editor in draft mode, who may be
+// shown what is not published yet. The renderer keeps the answer for them
+// alone, so it is never served to anyone else:
+//
+//	q := "SELECT * FROM posts WHERE published_at IS NOT NULL"
+//	if rsckit.Drafting(ctx) {
+//		q = "SELECT * FROM posts"
+//	}
+//
+// A route guard is asked it too. False outside a host call, and believed
+// only past the secret.
+func Drafting(ctx context.Context) bool {
+	draft, _ := ctx.Value(draftKey).(bool)
+
+	return draft
 }
 
 // Page is what a route guard is asked about: the url the visitor asked for,
@@ -951,6 +973,10 @@ func (h *CallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if r.Header.Get(PrefetchHeader) == "1" {
 		ctx = context.WithValue(ctx, prefetchKey, true)
+	}
+
+	if r.Header.Get(DraftHeader) == "1" {
+		ctx = context.WithValue(ctx, draftKey, true)
 	}
 
 	// The page an action was posted from, since engine 0.44: what PageFrom
