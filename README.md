@@ -540,6 +540,23 @@ limit; a larger one is refused with 413.
   Empty during a build-time render, which has no visitor.
 - `rsckit.ClientIP(ctx)` is the visitor's address, read from
   `X-Rsc-Client-Ip` only once the secret matched. Empty with no visitor.
+  Behind a load balancer or Cloudflare, set `RSC_TRUST_FORWARDED=1` on the
+  renderer (`2` for Cloudflare in front of a balancer), or every visitor is
+  the balancer.
+- `rsckit.Prefetching(ctx)` is true when the call runs for a link the browser
+  prefetched, ahead of any click. Check it before a side effect a hover must
+  not cause, such as counting a view.
+- `rsckit.Drafting(ctx)` is true when the call renders for an editor in draft
+  mode (engine 0.51, `draftMode()` from `@rsc-kit/core/draft`), so a handler
+  may answer with what is not published yet. A route guard is asked it on the
+  same context. Both are believed only past the secret.
+
+  ```go
+  if rsckit.Drafting(ctx) {
+  	return p.store.Latest(ctx, slug)
+  }
+  return p.store.Published(ctx, slug)
+  ```
 - `rsckit.ClientUserAgent(ctx)` is the visitor's browser, from
   `X-Rsc-Client-User-Agent`, for a log or an audit entry. `r.UserAgent()` is
   the renderer's runtime. Empty with no visitor.
