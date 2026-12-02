@@ -593,6 +593,67 @@ React never sees that nonce, so every streamed page is refused, and two
 policies are both enforced. Your own routes can carry whatever policy they
 like.
 
+## Laravel Go
+
+An app on Laravel Go mounts the endpoint with
+`github.com/rsc-kit/go/laravelgo`, a module of its own so that an app on plain
+`net/http` never downloads Laravel Go:
+
+```sh
+go get github.com/rsc-kit/go/laravelgo
+```
+
+Laravel Go reads `.env` into its config, not the process environment, so the
+endpoint is built in the app's services, where `env` is:
+
+```go
+// services/services.go
+type Services struct{ RSC http.Handler }
+
+func New(env *config.Env, app *laravel.App) *Services {
+	endpoint, err := rsckit.NewCallbackHandler(rsc.Registry(), env.String("RSC_HOST_CALL_SECRET", ""))
+	if err != nil {
+		panic(err)
+	}
+
+	return &Services{RSC: endpoint}
+}
+
+// routes/web.go
+laravelgo.Mount(route, func(ctx context.Context) http.Handler { return services.From(ctx).RSC })
+```
+
+`Mount` registers `POST /__rsc/host-call` in the web group, so a call runs
+with the visitor's session and user, and without CSRF verification, which would refuse it: the caller holds the
+shared secret, which a browser cannot be made to send. A function reads the
+user from its context as any Laravel Go handler does, `auth.User[models.User](ctx)`;
+what needs the request itself gets it with `laravelgo.Request(ctx)`:
+
+```go
+reg.HandleAction("Auth.login", func(ctx context.Context, in Credentials) error {
+	if !auth.Attempt(laravelgo.Request(ctx), in.Email, in.Password, false) {
+		return rsckit.InvalidField("email", "These credentials do not match our records.")
+	}
+
+	return rsckit.Redirect("/dashboard")
+})
+
+reg.Middleware("auth", func(ctx context.Context, _ string) error {
+	if !auth.Check(ctx) {
+		return rsckit.Redirect("/login")
+	}
+
+	return nil
+})
+```
+
+Do not mount the endpoint with `route.Handle`. A standard handler runs after
+Laravel Go's middleware has returned and the session is saved, so a login, or
+anything else an action writes to the session, is lost while the call answers
+200. `Mount` hands its response back once the call has decided its status, so
+an action's writes are saved, and a batch of reads still streams each answer
+as it finishes.
+
 ## Conformance
 
 `cmd/conformance` serves the functions rsc-kit's conformance suite calls,
