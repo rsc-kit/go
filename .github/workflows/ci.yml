@@ -23,6 +23,22 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
+  laravelgo:
+    name: Laravel Go adapter
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: laravelgo
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: laravelgo/go.mod
+          cache: false
+      - run: go vet ./...
+      - run: go test -race ./...
+
   conformance:
     name: rsc-kit conformance
     runs-on: ubuntu-latest
