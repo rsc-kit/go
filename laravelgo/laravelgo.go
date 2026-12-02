@@ -33,7 +33,7 @@ type requestKey struct{}
 // one rather than a context: auth.Attempt, auth.Logout, r.Session().
 //
 //	reg.Handle("Auth.login", func(ctx context.Context, in Credentials) error {
-//		if !auth.Attempt(laravelgo.Request(ctx), in.Email, in.Password, false) { ... }
+//		if err := auth.Attempt(laravelgo.Request(ctx), in.Email, in.Password, false); err != nil { ... }
 //	})
 //
 // It is nil outside a call that came through [Mount] or [Handler].

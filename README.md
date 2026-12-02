@@ -632,7 +632,7 @@ what needs the request itself gets it with `laravelgo.Request(ctx)`:
 
 ```go
 reg.HandleAction("Auth.login", func(ctx context.Context, in Credentials) error {
-	if !auth.Attempt(laravelgo.Request(ctx), in.Email, in.Password, false) {
+	if err := auth.Attempt(laravelgo.Request(ctx), in.Email, in.Password, false); err != nil {
 		return rsckit.InvalidField("email", "These credentials do not match our records.")
 	}
 
