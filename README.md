@@ -624,8 +624,9 @@ laravelgo.Mount(route, func(ctx context.Context) http.Handler { return services.
 ```
 
 `Mount` registers `POST /__rsc/host-call` in the web group, so a call runs
-with the visitor's session and user, and without CSRF verification, which would refuse it: the caller holds the
-shared secret, which a browser cannot be made to send. A function reads the
+with the visitor's session and user, and without CSRF verification, which
+would refuse it: the caller holds the shared secret, which a browser cannot be
+made to send. A function reads the
 user from its context as any Laravel Go handler does, `auth.User[models.User](ctx)`;
 what needs the request itself gets it with `laravelgo.Request(ctx)`:
 
