@@ -505,8 +505,10 @@ const (
 )
 
 // ClientIPHeader carries the visitor's address on every host call the
-// renderer makes for a request: the peer its server saw, or the first hop of
-// X-Forwarded-For when RSC_TRUST_FORWARDED=1 says a proxy of its own wrote it.
+// renderer makes for a request: the peer its server saw, or, when
+// RSC_TRUST_FORWARDED says N proxies of its own stand in front (1 or true for
+// one), the Nth hop of X-Forwarded-For counted from the right - the one the
+// outermost of them appended, never what the visitor wrote.
 const ClientIPHeader = "X-Rsc-Client-Ip"
 
 // ClientIP is the address of the visitor the call is being made for - what a
