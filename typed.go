@@ -75,9 +75,17 @@ func (r *Registry) Handle(name string, fn any) {
 // HandleAction is Handle for a server action: "Orders.create" is create in
 // the app's server-actions/orders. A form posting to it sends its fields as
 // the first parameter.
-func (r *Registry) HandleAction(name string, fn any) {
+//
+// The standing is who may call it, and it is not optional - an action is a
+// public endpoint, reachable without the page that shows its button:
+//
+//	reg.HandleAction("Orders.create", create, rsckit.Guarded(requireUser))
+//	reg.HandleAction("Newsletter.join", join, rsckit.Public)
+//
+// A guarded action's guards run before its arguments are bound.
+func (r *Registry) HandleAction(name string, fn any, standing Standing) {
 	call, sig := typedFunc(name, fn, r.defs())
-	r.RegisterAction(name, call)
+	r.registerAction(name, call, standing)
 
 	r.mu.Lock()
 	r.sigs[name] = sig

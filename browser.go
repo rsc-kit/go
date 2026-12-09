@@ -29,7 +29,7 @@ type FormSchema struct {
 // on blur and on submit, before anything is sent - from the validate tags on
 // the struct it fills:
 //
-//	reg.HandleAction("Signup.store", store)
+//	reg.HandleAction("Signup.store", store, rsckit.Public)
 //	reg.CheckInBrowser("Signup.store", rsckit.Messages{"email": {"required": "Tell us your email."}})
 //
 // Only what the browser can decide the way go-playground/validator would is

@@ -207,8 +207,8 @@ func TestTheReservedNameCannotBeRegisteredAsAFunction(t *testing.T) {
 // name rpc() may call. This is the Go side of that handoff.
 func TestTheManifestIsWhatTheBuildReads(t *testing.T) {
 	reg := NewRegistry()
-	reg.RegisterAction("Orders.cancel", func(context.Context, Args) (any, error) { return nil, nil })
-	reg.RegisterAction("Profile.update", func(context.Context, Args) (any, error) { return nil, nil })
+	reg.HandleAction("Orders.cancel", func(context.Context, int) error { return nil }, Guarded(func(context.Context) error { return nil }))
+	reg.HandleAction("Profile.update", func(context.Context, string) error { return nil }, Public)
 	reg.Register("Orders.recent", func(context.Context, Args) (any, error) { return nil, nil })
 
 	path := filepath.Join(t.TempDir(), "rsc-host.json")
@@ -221,6 +221,7 @@ func TestTheManifestIsWhatTheBuildReads(t *testing.T) {
 	var manifest struct {
 		Actions   map[string]map[string]string `json:"actions"`
 		Functions []string                     `json:"functions"`
+		Standings map[string]string            `json:"standings"`
 	}
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		t.Fatalf("manifest is not JSON: %s", raw)
@@ -232,6 +233,11 @@ func TestTheManifestIsWhatTheBuildReads(t *testing.T) {
 	want := map[string]map[string]string{"orders": {"cancel": "Orders.cancel"}, "profile": {"update": "Profile.update"}}
 	if !reflect.DeepEqual(manifest.Actions, want) {
 		t.Fatalf("actions = %v, want %v", manifest.Actions, want)
+	}
+
+	// Who may call each action; an rpc() function has no standing.
+	if want := (map[string]string{"Orders.cancel": "guarded", "Profile.update": "public"}); !reflect.DeepEqual(manifest.Standings, want) {
+		t.Fatalf("standings = %v, want %v", manifest.Standings, want)
 	}
 
 	// Every function, actions included, sorted.
@@ -250,7 +256,7 @@ func TestAnEmptyManifestIsObjectAndList(t *testing.T) {
 	}
 
 	raw, _ := os.ReadFile(path)
-	if got := strings.Join(strings.Fields(string(raw)), ""); got != `{"actions":{},"functions":[]}` {
+	if got := strings.Join(strings.Fields(string(raw)), ""); got != `{"actions":{},"functions":[],"standings":{}}` {
 		t.Fatalf("manifest = %s", got)
 	}
 }
