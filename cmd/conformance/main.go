@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	rsckit "github.com/rsc-kit/go"
@@ -151,6 +152,25 @@ func main() {
 
 		return "ok", nil
 	})
+
+	// Declared actions: one its guard decides about, one anyone may call,
+	// and a count of the guarded body's runs, so the suite can tell a
+	// refusal - or a probe - from a run.
+	var guardedRuns atomic.Int64
+	signedIn := func(ctx context.Context) error {
+		if rsckit.HeadersFrom(ctx).Get("Authorization") != "Bearer conformance" {
+			return rsckit.Unauthenticated()
+		}
+
+		return nil
+	}
+	reg.HandleAction("Conformance.guardedAction", func(s string) string {
+		guardedRuns.Add(1)
+
+		return s
+	}, rsckit.Guarded(signedIn))
+	reg.HandleAction("Conformance.publicAction", func() string { return "ok" }, rsckit.Public)
+	reg.Handle("Conformance.ranGuarded", func() int64 { return guardedRuns.Load() })
 
 	reg.BuildCalls("-calls")
 

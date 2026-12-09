@@ -33,12 +33,12 @@ func app(t *testing.T) *laraveltest.Client {
 		session.Put("visits", n+1)
 
 		return n + 1
-	})
+	}, rsckit.Public)
 	reg.HandleAction("Theme.remember", func(ctx context.Context) error {
 		rsckit.SetCookie(ctx, &http.Cookie{Name: "theme", Value: "dark", Path: "/"})
 
 		return nil
-	})
+	}, rsckit.Public)
 	reg.Handle("Orders.missing", func() error { return rsckit.Unauthorized() })
 	reg.Handle("Orders.redirect", func() error { return rsckit.Redirect("/login") })
 	reg.Handle("Orders.panic", func() error { panic(errors.New("boom")) })

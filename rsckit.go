@@ -104,6 +104,11 @@ type Registry struct {
 	fns     map[string]Func
 	guards  map[string]Guard
 	actions map[string]map[string]string
+	// standings are who may call each action - see Guarded and Public - and
+	// actionGuards the checks a guarded one runs before its arguments are
+	// bound.
+	standings    map[string]string
+	actionGuards map[string][]ActionGuard
 	// sigs are the types of what Handle registered; typeDefs the named
 	// struct types they refer to.
 	sigs     map[string]Signature
@@ -147,6 +152,9 @@ func NewRegistry() *Registry {
 		guards:  make(map[string]Guard),
 		actions: make(map[string]map[string]string),
 		sigs:    make(map[string]Signature),
+
+		standings:    make(map[string]string),
+		actionGuards: make(map[string][]ActionGuard),
 
 		validates: make(map[string]bool),
 		forms:     make(map[string]reflect.Type),
@@ -208,15 +216,56 @@ func (r *Registry) Middleware(name string, guard Guard) {
 	r.guards[name] = guard
 }
 
-// RegisterAction registers a function the browser may call as a server
-// action.
+// ActionGuard is a check a server action runs before anything else: before
+// its arguments are bound, before validation, before its body. Return nil to
+// let the call through; Unauthenticated() refuses as not signed in (401),
+// Unauthorized() as not allowed (403), Redirect and Refuse as they do
+// anywhere. The visitor's session is the context's, as it is the action's.
+type ActionGuard func(ctx context.Context) error
+
+// Standing is who may call a server action, said where it is registered:
+// Guarded with the checks that decide, or Public. There is no third: an
+// action is a public endpoint whatever the page that shows its button, so
+// one nobody decided about does not compile.
+type Standing struct {
+	public bool
+	guards []ActionGuard
+}
+
+// Public is the standing of an action anyone may call, on purpose: a contact
+// form, a newsletter sign-up, signing in. The build lists them on every run.
+var Public = Standing{public: true}
+
+// Guarded is the standing of an action its guards decide about. They run in
+// order before the action, on every call, and the first that refuses stops
+// it. At least one: Guarded() with none panics at startup, since it would be
+// Public without saying so.
+func Guarded(guards ...ActionGuard) Standing {
+	if len(guards) == 0 {
+		panic("rsckit: Guarded needs at least one guard; an action anyone may call is rsckit.Public")
+	}
+
+	for i, guard := range guards {
+		if guard == nil {
+			panic(fmt.Sprintf("rsckit: Guarded's guard %d is nil", i))
+		}
+	}
+
+	return Standing{guards: append([]ActionGuard(nil), guards...)}
+}
+
+// registerAction records name as a server action with its standing.
 //
 // The build reads it from rsc-host.json and writes a "use server" module per
 // class: "Orders.create" is create in server-actions/orders, and a name with
 // no method, "SendInvite", is the default export of server-actions/send-invite.
 // A client component imports it and calls it, and the call arrives here under
 // name. WriteManifest writes that file.
-func (r *Registry) RegisterAction(name string, fn Func) {
+func (r *Registry) registerAction(name string, fn Func, standing Standing) {
+	if !standing.public && len(standing.guards) == 0 {
+		panic(fmt.Sprintf("rsckit: action %q has no standing; pass rsckit.Guarded(...) or rsckit.Public", name))
+	}
+
 	module, export := actionModule(name)
 
 	r.Register(name, fn)
@@ -233,6 +282,29 @@ func (r *Registry) RegisterAction(name string, fn Func) {
 	}
 
 	r.actions[module][export] = name
+
+	if standing.public {
+		r.standings[name] = "public"
+	} else {
+		r.standings[name] = "guarded"
+		r.actionGuards[name] = standing.guards
+	}
+}
+
+// guardAction runs the guards of the action registered under name, if it is
+// one; nil for a public action and for an rpc() function.
+func (r *Registry) guardAction(ctx context.Context, name string) error {
+	r.mu.RLock()
+	guards := r.actionGuards[name]
+	r.mu.RUnlock()
+
+	for _, guard := range guards {
+		if err := guard(ctx); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // actionModule is where the build puts an action: the class in kebab case,
@@ -313,6 +385,9 @@ type Manifest struct {
 	// Calls are the arguments that make the command which wrote this answer a
 	// build's rpc() calls instead - see Registry.BuildCalls.
 	Calls []string `json:"calls,omitempty"`
+	// Standings are who may call each action, by name: "guarded" or
+	// "public". The build refuses a manifest that leaves an action out.
+	Standings map[string]string `json:"standings"`
 }
 
 // Manifest lists what this registry offers the app.
@@ -353,9 +428,13 @@ func (r *Registry) Manifest() Manifest {
 		}
 	}
 	calls := append([]string(nil), r.buildCalls...)
+	standings := make(map[string]string, len(r.standings))
+	for name, standing := range r.standings {
+		standings[name] = standing
+	}
 	r.mu.RUnlock()
 
-	return Manifest{Actions: actions, Functions: r.Names(), Types: types, Defs: named, Validates: validates, Schemas: schemas, Calls: calls}
+	return Manifest{Actions: actions, Functions: r.Names(), Types: types, Defs: named, Validates: validates, Schemas: schemas, Calls: calls, Standings: standings}
 }
 
 // WriteManifest writes rsc-host.json where the build looks for it - the
@@ -709,6 +788,10 @@ type callRequest struct {
 	// A check rather than a run: the fields to validate, every one when the
 	// list is empty. Absent on an ordinary call - see Registry.Validates.
 	Validate *[]string `json:"validate"`
+	// A probe: run the action's guards as the request stands and nothing
+	// else - no binding, no validation, no body. createTestApp().anonymous()
+	// sends one with no cookie, to list the actions a stranger gets past.
+	Probe bool `json:"probe"`
 }
 
 // batchLine is one answer inside a batch, written the moment its call has
@@ -725,6 +808,7 @@ type batchLine struct {
 // invalid form from a broken server, or a redirect from a result.
 type callReply struct {
 	Result           any                 `json:"result,omitempty"`
+	Probe            string              `json:"probe,omitempty"`
 	Error            string              `json:"error,omitempty"`
 	Revalidate       []string            `json:"revalidate,omitempty"`
 	ValidationErrors map[string][]string `json:"validationErrors,omitempty"`
@@ -1141,7 +1225,30 @@ func (h *CallbackHandler) dispatch(ctx context.Context, call callRequest, batche
 	box := &revalidations{}
 	ctx = context.WithValue(ctx, revalidateKey, box)
 
-	result, err := h.call(ctx, call.Function, fn, call.Args)
+	// A probe asks whether the guards let this caller through, and is
+	// answered by them alone: a body that ran on one would write for a
+	// stranger, and look like a pass. Alone, as a check is.
+	if call.Probe {
+		if batched {
+			return http.StatusBadRequest, callReply{Error: "a probe is sent alone, never in a batch"}
+		}
+
+		if err := h.registry.guardAction(ctx, call.Function); err != nil {
+			return replyFor(err)
+		}
+
+		return http.StatusOK, callReply{Probe: "passed"}
+	}
+
+	// The action's guards, before its arguments are bound: a stranger is
+	// turned away before anything they sent is read.
+	result, err := func() (any, error) {
+		if err := h.registry.guardAction(ctx, call.Function); err != nil {
+			return nil, err
+		}
+
+		return h.call(ctx, call.Function, fn, call.Args)
+	}()
 	if err != nil {
 		status, reply := replyFor(err)
 

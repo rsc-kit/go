@@ -29,9 +29,9 @@ func TestAnActionIsAModulePerClass(t *testing.T) {
 
 func TestOneExportTwiceIsRefused(t *testing.T) {
 	reg := NewRegistry()
-	noop := func(context.Context, Args) (any, error) { return nil, nil }
+	noop := func(context.Context) error { return nil }
 
-	reg.RegisterAction("Orders.cancel", noop)
+	reg.HandleAction("Orders.cancel", noop, Public)
 
 	defer func() {
 		if r := recover(); r == nil || !strings.Contains(r.(string), "cancel in server-actions/orders") {
@@ -39,5 +39,5 @@ func TestOneExportTwiceIsRefused(t *testing.T) {
 		}
 	}()
 
-	reg.RegisterAction("orders.cancel", noop)
+	reg.HandleAction("orders.cancel", noop, Public)
 }

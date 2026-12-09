@@ -36,8 +36,8 @@ type browserSignup struct {
 
 func browserRegistry() *Registry {
 	reg := NewRegistry()
-	reg.HandleAction("Signup.store", func(ctx context.Context, in browserSignup) error { return nil })
-	reg.HandleAction("Team.invite", func(ctx context.Context, team string, in *browserSignup) error { return nil })
+	reg.HandleAction("Signup.store", func(ctx context.Context, in browserSignup) error { return nil }, Public)
+	reg.HandleAction("Team.invite", func(ctx context.Context, team string, in *browserSignup) error { return nil }, Public)
 	reg.Handle("Orders.recent", func(n int) []string { return nil })
 
 	return reg

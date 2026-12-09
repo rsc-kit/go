@@ -298,8 +298,10 @@ pointer receiver. What it returns is used as it stands, so keep to what the
 build reads: `type` (one name), `items`, `properties` with `required`,
 `additionalProperties`, `enum`, `anyOf`. Anything else is `unknown`. A nil
 slice or map in a typed function's result is sent as `[]` or `{}`, as its type
-says, never `null`; a nil pointer is `null`. `Register` and `RegisterAction` keep the untyped
-`func(ctx, rsckit.Args) (any, error)` form.
+says, never `null`; a nil pointer is `null`. `Register` keeps the untyped
+`func(ctx, rsckit.Args) (any, error)` form for an `rpc()` function; an action
+is always typed, since its signature is what the browser's input is checked
+against.
 
 A public form can be drawn from a typed action, with no schema on the
 TypeScript side. Take a struct, and its field order is the form's:
@@ -317,7 +319,7 @@ reg.HandleAction("Contact.send", func(in ContactInput) (string, error) {
 	}
 
 	return "sent", nil
-})
+}, rsckit.Public)
 ```
 
 The build generates `send` in `server-actions/contact`, and the form takes it.
@@ -337,9 +339,44 @@ the field. A tag the browser cannot use is left out. `defineForm` is in
 ## Server actions
 
 ```go
-reg.HandleAction("Orders.cancel", func(ctx context.Context, id int) error { … })
+reg.HandleAction("Orders.cancel", func(ctx context.Context, id int) error { … }, rsckit.Guarded(signedIn))
 reg.WriteManifest("rsc-host.json")
 ```
+
+### Every action says who may call it
+
+An action is a public endpoint: the browser calls it by name, whatever page
+shows its button. So `HandleAction` takes a standing, and there is no default:
+
+```go
+func signedIn(ctx context.Context) error {
+	if sessions.User(ctx) == nil {
+		return rsckit.Unauthenticated()
+	}
+
+	return nil
+}
+
+reg.HandleAction("Orders.cancel", cancel, rsckit.Guarded(signedIn))
+reg.HandleAction("Newsletter.join", join, rsckit.Public)
+```
+
+`rsckit.Guarded(guards...)` runs each `func(ctx) error` in order before the
+action, on every call, before its arguments are bound - a stranger is turned
+away before anything they sent is read. `Unauthenticated()` answers 401,
+`Unauthorized()` 403, and `Redirect` and `Refuse` work as they do anywhere.
+`Guarded()` with no guard panics at startup. `rsckit.Public` is for an action
+anyone may call on purpose - a contact form, signing in - and the build lists
+them on every run.
+
+`WriteManifest` writes each action's standing under `standings`, and an engine
+from 0.52 refuses a manifest that leaves one out. A host call with
+`"probe": true` runs the guards and nothing else, answering
+`{"probe": "passed"}` or the guard's refusal: `createTestApp().anonymous()`
+sends one per action, with no session, to list what a stranger gets past.
+`Middleware` guards a page and stays as it is; an `rpc()` function
+(`Handle`) is called by the renderer with the shared secret, never by a
+browser, and has no standing.
 
 Tag the structs a form posts with `json` names. An untagged field goes into the
 manifest under Go's name, `Type`, while a form posts `type` and the backend refuses
@@ -431,7 +468,7 @@ reg.HandleAction("Auth.login", func(ctx context.Context, in Login) error {
 	rsckit.SetCookie(ctx, &http.Cookie{Name: "session", Value: session.ID, Path: "/", HttpOnly: true, Secure: true})
 
 	return rsckit.Redirect("/dashboard")
-})
+}, rsckit.Public)
 ```
 
 From an action or a guard: a read in a batch has had its headers sent before
@@ -449,7 +486,7 @@ reg.HandleAction("Invoices.send", func(ctx context.Context, id int) error {
 	rsckit.Flash(ctx, rsckit.FlashSuccess, "Invoice sent.")
 
 	return rsckit.Redirect("/invoices")
-})
+}, rsckit.Guarded(signedIn))
 ```
 
 The kinds are `FlashSuccess`, `FlashError`, `FlashInfo` and `FlashWarning`.
@@ -474,7 +511,7 @@ reg.HandleAction("Newsletter.subscribe", func(ctx context.Context, in Subscribe)
 		return nil, nil
 	}
 	return subscribe(ctx, in)
-})
+}, rsckit.Public)
 reg.Validates("Newsletter.subscribe")
 ```
 
@@ -489,7 +526,7 @@ on blur and on submit, from the `validate` tags on the struct it fills. It
 needs `@rsc-kit/core` 0.48.
 
 ```go
-reg.HandleAction("Signup.store", store)
+reg.HandleAction("Signup.store", store, rsckit.Public)
 reg.CheckInBrowser("Signup.store", rsckit.Messages{
 	"email": {"required": "Tell us your email.", "format": "That is not an email address."},
 })
@@ -637,7 +674,7 @@ reg.HandleAction("Auth.login", func(ctx context.Context, in Credentials) error {
 	}
 
 	return rsckit.Redirect("/dashboard")
-})
+}, rsckit.Public)
 
 reg.Middleware("auth", func(ctx context.Context, _ string) error {
 	if !auth.Check(ctx) {

@@ -263,7 +263,7 @@ func TestARefusalCarriesItsDataOnTheWire(t *testing.T) {
 func TestTheManifestDescribesEachSignature(t *testing.T) {
 	reg := NewRegistry()
 	reg.Handle("Orders.recent", func(ctx context.Context, limit int) ([]tOrder, error) { return nil, nil })
-	reg.HandleAction("Orders.find", func(id int, opts *tFind) (tOrder, error) { return tOrder{}, nil })
+	reg.HandleAction("Orders.find", func(id int, opts *tFind) (tOrder, error) { return tOrder{}, nil }, Public)
 	reg.Handle("Tags.join", func(sep string, tags ...string) string { return "" })
 	reg.Register("Legacy.read", func(context.Context, Args) (any, error) { return nil, nil })
 
