@@ -398,7 +398,22 @@ A client component imports and calls it, and the call arrives here as
 `Orders.cancel`. The function names become the type of `rpc()`'s first
 argument, so `rpc('Orders.recnet')` fails the typecheck.
 
-Have the build write it, so it cannot go stale. Give your binary a flag that
+From engine 0.53 the call resolves with an `ActionResult` and does not
+reject. A refusal is an answer, and the page reads it from the result:
+
+```tsx
+const result = await cancel(order.id)
+
+if (result.serverError) toast.error(result.serverError) // Refuse's message
+else if (result.redirected) return                       // Redirect: the router is on its way
+else toast.success(result.data)                          // what the action returned
+```
+
+`validationErrors` holds the fields a refusal named, and `refusal` holds what
+`RefuseWith` carried. `<Form onSuccess>` receives the whole result. A
+`useAction` callback receives only `data`.
+
+Have the build write `rsc-host.json`, so it cannot go stale. Give your binary a flag that
 writes the manifest and exits, and name it in the Vite config:
 
 ```ts
