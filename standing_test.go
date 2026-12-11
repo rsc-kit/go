@@ -12,12 +12,12 @@ import (
 func standings(t *testing.T, runs *int) *CallbackHandler {
 	t.Helper()
 
-	signedIn := func(ctx context.Context) error {
+	signedIn := func(ctx context.Context) (context.Context, error) {
 		if HeadersFrom(ctx).Get("Authorization") != "Bearer ok" {
-			return Unauthenticated()
+			return ctx, Unauthenticated()
 		}
 
-		return nil
+		return ctx, nil
 	}
 
 	return handler(t, func(r *Registry) {
@@ -119,4 +119,63 @@ func TestTheZeroStandingIsRefused(t *testing.T) {
 	}()
 
 	NewRegistry().HandleAction("Orders.create", func() {}, Standing{})
+}
+
+type guardUserKey struct{}
+
+// What a guard found is the action's: the user it looked up is handed on, so
+// the action does not look them up again. Each guard is given the context the
+// one before it returned.
+func TestAGuardHandsTheActionWhatItFound(t *testing.T) {
+	lookups := 0
+	findUser := func(ctx context.Context) (context.Context, error) {
+		lookups++
+
+		return context.WithValue(ctx, guardUserKey{}, "ada"), nil
+	}
+	isAda := func(ctx context.Context) (context.Context, error) {
+		if ctx.Value(guardUserKey{}) != "ada" {
+			return ctx, Unauthorized()
+		}
+
+		return ctx, nil
+	}
+
+	h := handler(t, func(r *Registry) {
+		r.HandleAction("Orders.mine", func(ctx context.Context) string {
+			user, _ := ctx.Value(guardUserKey{}).(string)
+
+			return user
+		}, Guarded(findUser, isAda))
+	})
+
+	rec := post(h, `{"function":"Orders.mine","args":[]}`, nil)
+
+	if rec.Code != http.StatusOK || decode(t, rec).Result != "ada" || lookups != 1 {
+		t.Fatalf("%d %s, lookups %d", rec.Code, rec.Body, lookups)
+	}
+}
+
+// A context not derived from the guard's own would drop the call - its
+// session, its revalidations - so it is a failure, not a pass with less.
+func TestAGuardReturningAFreshContextFailsTheCall(t *testing.T) {
+	runs := 0
+	fresh := func(context.Context) (context.Context, error) { return context.Background(), nil }
+	none := func(context.Context) (context.Context, error) { return nil, nil }
+
+	for name, guard := range map[string]ActionGuard{"background": fresh, "nil": none} {
+		h := handler(t, func(r *Registry) {
+			r.HandleAction("Orders.create", func() string {
+				runs++
+
+				return "ran"
+			}, Guarded(guard))
+		})
+
+		rec := post(h, `{"function":"Orders.create","args":[]}`, nil)
+
+		if rec.Code != http.StatusInternalServerError || runs != 0 {
+			t.Fatalf("%s: %d %s, runs %d", name, rec.Code, rec.Body, runs)
+		}
+	}
 }
