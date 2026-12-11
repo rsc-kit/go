@@ -349,21 +349,27 @@ An action is a public endpoint: the browser calls it by name, whatever page
 shows its button. So `HandleAction` takes a standing, and there is no default:
 
 ```go
-func signedIn(ctx context.Context) error {
-	if sessions.User(ctx) == nil {
-		return rsckit.Unauthenticated()
+func signedIn(ctx context.Context) (context.Context, error) {
+	user := sessions.User(ctx)
+	if user == nil {
+		return ctx, rsckit.Unauthenticated()
 	}
 
-	return nil
+	return context.WithValue(ctx, userKey{}, user), nil
 }
 
 reg.HandleAction("Orders.cancel", cancel, rsckit.Guarded(signedIn))
 reg.HandleAction("Newsletter.join", join, rsckit.Public)
 ```
 
-`rsckit.Guarded(guards...)` runs each `func(ctx) error` in order before the
-action, on every call, before its arguments are bound - a stranger is turned
-away before anything they sent is read. `Unauthenticated()` answers 401,
+`rsckit.Guarded(guards...)` runs each `func(ctx) (context.Context, error)` in
+order before the action, on every call, before its arguments are bound - a
+stranger is turned away before anything they sent is read. The context a guard
+returns is the next one's, and the last is the action's: the user `signedIn`
+found is `ctx.Value(userKey{})` in `cancel`, not a second session lookup.
+Return `ctx` itself when there is nothing to add. A context not derived from
+the one given (`context.Background()`, `nil`) fails the call, since it would
+drop the session. `Unauthenticated()` answers 401,
 `Unauthorized()` 403, and `Redirect` and `Refuse` work as they do anywhere.
 `Guarded()` with no guard panics at startup. `rsckit.Public` is for an action
 anyone may call on purpose - a contact form, signing in - and the build lists

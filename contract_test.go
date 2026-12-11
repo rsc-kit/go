@@ -207,7 +207,7 @@ func TestTheReservedNameCannotBeRegisteredAsAFunction(t *testing.T) {
 // name rpc() may call. This is the Go side of that handoff.
 func TestTheManifestIsWhatTheBuildReads(t *testing.T) {
 	reg := NewRegistry()
-	reg.HandleAction("Orders.cancel", func(context.Context, int) error { return nil }, Guarded(func(context.Context) error { return nil }))
+	reg.HandleAction("Orders.cancel", func(context.Context, int) error { return nil }, Guarded(func(ctx context.Context) (context.Context, error) { return ctx, nil }))
 	reg.HandleAction("Profile.update", func(context.Context, string) error { return nil }, Public)
 	reg.Register("Orders.recent", func(context.Context, Args) (any, error) { return nil, nil })
 

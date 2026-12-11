@@ -217,11 +217,29 @@ func (r *Registry) Middleware(name string, guard Guard) {
 }
 
 // ActionGuard is a check a server action runs before anything else: before
-// its arguments are bound, before validation, before its body. Return nil to
-// let the call through; Unauthenticated() refuses as not signed in (401),
-// Unauthorized() as not allowed (403), Redirect and Refuse as they do
-// anywhere. The visitor's session is the context's, as it is the action's.
-type ActionGuard func(ctx context.Context) error
+// its arguments are bound, before validation, before its body. Return the
+// context and nil to let the call through; Unauthenticated() refuses as not
+// signed in (401), Unauthorized() as not allowed (403), Redirect and Refuse as
+// they do anywhere. The visitor's session is the context's, as it is the
+// action's.
+//
+// The context a guard returns is the next guard's, and the last one's is the
+// action's: a guard that looked the user up hands them on rather than the
+// action looking them up again.
+//
+//	func signedIn(ctx context.Context) (context.Context, error) {
+//		user, err := sessions.User(ctx)
+//		if err != nil || user == nil {
+//			return ctx, rsckit.Unauthenticated()
+//		}
+//
+//		return context.WithValue(ctx, userKey{}, user), nil
+//	}
+//
+// Derive it from the one given - context.WithValue(ctx, ...) - or return ctx
+// as it is. One that is not derived from it is refused as a failure, since
+// it would drop the session, the revalidations and the call itself.
+type ActionGuard func(ctx context.Context) (context.Context, error)
 
 // Standing is who may call a server action, said where it is registered:
 // Guarded with the checks that decide, or Public. There is no third: an
@@ -292,19 +310,30 @@ func (r *Registry) registerAction(name string, fn Func, standing Standing) {
 }
 
 // guardAction runs the guards of the action registered under name, if it is
-// one; nil for a public action and for an rpc() function.
-func (r *Registry) guardAction(ctx context.Context, name string) error {
+// one, and returns the context the last of them handed on: the action's. A
+// public action and an rpc() function get ctx back as it was.
+func (r *Registry) guardAction(ctx context.Context, name string) (context.Context, error) {
 	r.mu.RLock()
 	guards := r.actionGuards[name]
 	r.mu.RUnlock()
 
-	for _, guard := range guards {
-		if err := guard(ctx); err != nil {
-			return err
+	for i, guard := range guards {
+		next, err := guard(ctx)
+		if err != nil {
+			return ctx, err
 		}
+
+		// What the call put on the context must still be there: a guard
+		// that returned context.Background() would hand the action a call
+		// with no session, and its revalidations would go nowhere.
+		if next == nil || next.Value(revalidateKey) != ctx.Value(revalidateKey) {
+			return ctx, fmt.Errorf("rsckit: guard %d of %q returned a context not derived from the one it was given; return ctx, or context.WithValue(ctx, ...)", i, name)
+		}
+
+		ctx = next
 	}
 
-	return nil
+	return ctx, nil
 }
 
 // actionModule is where the build puts an action: the class in kebab case,
@@ -1233,7 +1262,7 @@ func (h *CallbackHandler) dispatch(ctx context.Context, call callRequest, batche
 			return http.StatusBadRequest, callReply{Error: "a probe is sent alone, never in a batch"}
 		}
 
-		if err := h.registry.guardAction(ctx, call.Function); err != nil {
+		if _, err := h.registry.guardAction(ctx, call.Function); err != nil {
 			return replyFor(err)
 		}
 
@@ -1243,7 +1272,8 @@ func (h *CallbackHandler) dispatch(ctx context.Context, call callRequest, batche
 	// The action's guards, before its arguments are bound: a stranger is
 	// turned away before anything they sent is read.
 	result, err := func() (any, error) {
-		if err := h.registry.guardAction(ctx, call.Function); err != nil {
+		ctx, err := h.registry.guardAction(ctx, call.Function)
+		if err != nil {
 			return nil, err
 		}
 
