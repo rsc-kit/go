@@ -60,7 +60,7 @@ func main() {
 	reg.Handle("Conformance.unauthenticated", func() error { return rsckit.Unauthenticated() })
 	reg.Handle("Conformance.unauthorized", func() error { return rsckit.Unauthorized() })
 	reg.Handle("Conformance.notFound", func() error { return rsckit.Refuse(http.StatusNotFound, "Not found.") })
-	reg.Handle("Conformance.refuse", func() error { return rsckit.Refuse(http.StatusTooManyRequests, "Slow down.") })
+	reg.Handle("Conformance.refuse", func() error { return rsckit.RefuseFor(30*time.Second, "Slow down.") })
 	reg.Handle("Conformance.refuseWithData", func() error {
 		return rsckit.RefuseWith(http.StatusConflict, "Still in use", map[string]any{
 			"blockers": []map[string]any{{"id": 7, "href": "/orders/7"}},
