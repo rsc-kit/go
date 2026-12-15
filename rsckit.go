@@ -28,6 +28,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"net/http"
 	"os"
 	"reflect"
@@ -38,6 +39,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // SecretHeader carries the shared secret on every host call. The JS side sends
@@ -851,6 +853,9 @@ type callReply struct {
 	// the action client's own refuse(), so it reaches the page as
 	// result.refusal, checked against the action's .refusal(schema).
 	RefusalData any `json:"refusalData,omitempty"`
+	// RefusalRetryAfter is a 429's wait in seconds. The renderer answers the
+	// action's own 429 with it as Retry-After, for a CDN in front to read.
+	RefusalRetryAfter int `json:"refusalRetryAfter,omitempty"`
 	// Debug says where an unexpected failure happened, for the renderer to
 	// show beside its own stack. Only when the handler's Debug is on.
 	Debug *debugInfo `json:"debug,omitempty"`
@@ -952,6 +957,9 @@ type RefusalError struct {
 	// Data is what the page can act on beside the message: the records
 	// blocking a delete. Nil for a refusal that says only why. See RefuseWith.
 	Data any
+	// RetryAfter is how long a rate-limited caller should wait. Sent only
+	// with a 429, in whole seconds rounded up; zero sends none. See RefuseFor.
+	RetryAfter time.Duration
 }
 
 func (e *RefusalError) Error() string { return e.Message }
@@ -963,6 +971,23 @@ func Refuse(status int, message string) error {
 	}
 
 	return &RefusalError{Status: status, Message: message}
+}
+
+// RefuseFor refuses a call that came too often, with a 429 that says how long
+// to wait:
+//
+//	if wait := limiter.Wait(rsckit.ClientIP(ctx)); wait > 0 {
+//		return rsckit.RefuseFor(wait, "Too many attempts.")
+//	}
+//
+// The action answers 429 with the wait as Retry-After, which a CDN in front of
+// the app can read. It is sent in whole seconds, rounded up so that nobody is
+// told to come back early. A wait of zero or less sends none.
+func RefuseFor(wait time.Duration, message string) error {
+	refusal := Refuse(http.StatusTooManyRequests, message).(*RefusalError)
+	refusal.RetryAfter = wait
+
+	return refusal
 }
 
 // RefuseWith refuses with a message for the person asking and data the page
@@ -1372,7 +1397,12 @@ func replyFor(err error) (int, callReply) {
 			return http.StatusInternalServerError, callReply{Error: fmt.Sprintf("refused with %d, which is not a refusal status: %s", refused.Status, refused.Message)}
 		}
 
-		return refused.Status, callReply{Error: refused.Message, RefusalStatus: refused.Status, RefusalData: refused.Data}
+		reply := callReply{Error: refused.Message, RefusalStatus: refused.Status, RefusalData: refused.Data}
+		if refused.Status == http.StatusTooManyRequests && refused.RetryAfter > 0 {
+			reply.RefusalRetryAfter = int(math.Ceil(refused.RetryAfter.Seconds()))
+		}
+
+		return refused.Status, reply
 	}
 
 	return http.StatusInternalServerError, callReply{Error: err.Error()}

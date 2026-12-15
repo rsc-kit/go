@@ -116,6 +116,7 @@ told what happened, rather than handed a 500:
 | `rsckit.Unauthorized("…")` | 403 |
 | `rsckit.Redirect("/login")` | the browser goes there — sent as a 200 with the destination in the body, because an HTTP client would follow a real 3xx |
 | `rsckit.Refuse(429, "slow down")` | that status, kept — a throttle's 429 is not a broken server. An action shows the message to the visitor as written |
+| `rsckit.RefuseFor(30*time.Second, "slow down")` | a 429 that says how long to wait. The action answers with `Retry-After`, which a CDN can read (engine 0.56) |
 | `rsckit.RefuseWith(409, "still in use", data)` | the same, with data the page can act on — `result.refusal`, checked by the action's `.refusal(schema)` |
 | any other `error` | 500, with the message |
 

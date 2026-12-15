@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -257,6 +258,31 @@ func TestARefusalCarriesItsDataOnTheWire(t *testing.T) {
 
 	if want := `{"error":"Slow down.","refusalStatus":429}`; string(body) != want {
 		t.Fatalf("reply = %s\nwant %s", body, want)
+	}
+}
+
+func TestARateLimitSaysHowLongToWait(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"whole seconds", RefuseFor(30*time.Second, "Slow down."), `{"error":"Slow down.","refusalStatus":429,"refusalRetryAfter":30}`},
+		{"rounded up", RefuseFor(1200*time.Millisecond, "Slow down."), `{"error":"Slow down.","refusalStatus":429,"refusalRetryAfter":2}`},
+		{"wrapped", fmt.Errorf("login: %w", RefuseFor(time.Millisecond, "")), `{"error":"Too Many Requests","refusalStatus":429,"refusalRetryAfter":1}`},
+		{"no wait", RefuseFor(0, "Slow down."), `{"error":"Slow down.","refusalStatus":429}`},
+		{"a wait already over", RefuseFor(-time.Second, "Slow down."), `{"error":"Slow down.","refusalStatus":429}`},
+		{"another status", &RefusalError{Status: 503, Message: "Down.", RetryAfter: time.Minute}, `{"error":"Down.","refusalStatus":503}`},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, reply := replyFor(c.err)
+
+			if body, _ := json.Marshal(reply); string(body) != c.want {
+				t.Fatalf("reply = %s\nwant %s", body, c.want)
+			}
+		})
 	}
 }
 
